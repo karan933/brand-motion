@@ -1,0 +1,9 @@
+{
+  "name": "brand-motion",
+  "version": "1.0.0",
+  "description": "Make dark-and-neon agency poster reels: condensed uppercase titles that rise out of masks with one accent word, brand mark, copy and arrow buttons, 3D-look chess pieces, megaphone, snapping puzzle, laptop with a live dashboard, phone, icon tiles, bolts, plinths and giant letters, glowing ribbons and rings, counting charts and stats, wipe / stripes / iris / split transitions, a poster-grid finale, sound effects and a built-in music bed.",
+  "author": {"name": "karan933"},
+  "repository": "https://github.com/karan933/brand-motion",
+  "license": "MIT",
+  "keywords": ["video", "motion-graphics", "agency", "branding", "poster", "reel", "transitions", "social-media"]
+}

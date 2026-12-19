@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+*_sheet.jpg
+*_stills/
+*_audio.wav

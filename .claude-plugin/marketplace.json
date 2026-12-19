@@ -1,0 +1,12 @@
+{
+  "name": "brand-motion",
+  "owner": {"name": "karan933"},
+  "metadata": {"description": "Bold agency-poster motion graphics for Claude: condensed headlines with a neon accent word, shaded 3D-look hero objects, glowing ribbons, accent wipes and a 3x3 poster-grid finale, rendered to MP4 in code."},
+  "plugins": [
+    {
+      "name": "brand-motion",
+      "source": "./plugin",
+      "description": "Make dark-and-neon agency poster reels: condensed uppercase titles that rise out of masks with one accent word, brand mark, copy and arrow buttons, 3D-look chess pieces, megaphone, snapping puzzle, laptop with a live dashboard, phone, icon tiles, bolts, plinths and giant letters, glowing ribbons and rings, counting charts and stats, wipe / stripes / iris / split transitions, a poster-grid finale, sound effects and a built-in music bed."
+    }
+  ]
+}

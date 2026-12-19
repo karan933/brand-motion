@@ -4,7 +4,8 @@ Brand Motion lets Claude make **bold creative-studio campaign videos** in code, 
 - near-black and off-white posters that alternate
 - huge condensed uppercase headlines rising out of their line masks, with one word in neon lime
 - a small brand mark, short copy and round arrow buttons
-- a hero object on every poster, drawn as a shaded 3D-look solid: a chess king, a megaphone, puzzle pieces that snap together, a laptop whose lid opens onto a live dashboard, a phone with a counting chart
+- a hero object on every poster, rendered as a real 3D mesh that turns, tilts and catches the light: a chess king, a megaphone, puzzle pieces that snap together, a laptop whose lid opens onto a live dashboard, a phone with a counting chart
+- depth everywhere: layers at different depths with camera parallax and soft focus, extruded 3D headlines that flip up, and cube and card-turn transitions
 - glowing ribbons and rings that draw themselves on, accent wipes, iris and split transitions
 - a finale where the camera pulls back from the last poster to reveal the whole campaign as a 3×3 poster wall
 
@@ -19,11 +20,12 @@ https://github.com/karan933/brand-motion/raw/main/demo/showcase.mp4
 | | |
 |---|---|
 | **Type** | condensed extra-bold titles (bundled Archivo, OFL) with `[accent]` words or an accent box; mask-rise, slam, slide and type reveals; body copy, kickers, a brand mark (or your PNG logo), arrow / outline / pill buttons |
-| **3D-look objects** | chess king, pawn and rook, trophy, megaphone, snapping puzzle pieces, beveled icon tiles (heart, bars, send, bell, chat…), lightning bolts, a stone plinth, a giant letter; all shaded in code, with contact shadows |
-| **Devices** | a laptop in three-quarter view whose lid opens onto a hero page or dashboard; a phone with a counting number and chart |
+| **3D objects** | real meshes from a built-in numpy rasteriser (no GPU or Blender): chess king, pawn and rook, trophy, megaphone, snapping puzzle pieces, thick beveled icon tiles (heart, bars, send, bell, chat…), lightning bolts, a stone plinth, plus a giant extruded letter; each can turn in, spin, wobble and tilt, with key, fill and rim lights, gloss, reflections and contact shadows |
+| **Devices** | a 3D laptop whose lid swings open on its hinge onto a hero page or dashboard; a 3D phone with a counting number and chart |
+| **Depth** | layer `z` depths with camera sway and parallax, depth-of-field softening, extruded 3D titles and flip-up line reveals |
 | **Graphics** | glowing ribbons and brush strokes that draw on, glowing rings, area and bar charts, count-up stats, sparkles, panels, dot grids, light shafts and accent glows |
 | **Camera** | keyframed settle-ins, push-ins and punches, with everything redrawn sharp |
-| **Transitions** | accent wipe, stripes, iris, split, blur-zoom, zoom-out, slide, plus the paper-motion set |
+| **Transitions** | 3D cube and card turn, accent wipe, stripes, iris, split, blur-zoom, zoom-out, slide, plus the paper-motion set |
 | **Finale** | a 3×3 wall of the film's own posters, which the camera pulls back to reveal |
 | **Sound** | automatic swishes, thuds, pops, clicks, ticks and whooshes, plus a synthesised minor-key music bed |
 

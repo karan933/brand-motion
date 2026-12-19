@@ -205,7 +205,8 @@ def down(im, w, h):
 # --------------------------------------------------- headline text block ---
 MARK = re.compile(r"\[([^\]|]+)(?:\|([^\]]+))?\]")
 STYLES = {
-    "title": dict(size=150, wght=820, wdth=64, case="upper", lh=0.9, track=0, anim="mask", stagger=0.09, adur=0.55),
+    "title": dict(size=150, wght=820, wdth=64, case="upper", lh=0.9, track=0, anim="mask", stagger=0.09, adur=0.55,
+                  extrude=None),
     "copy": dict(size=34, wght=480, wdth=100, case=None, lh=1.32, track=0, anim="lines", stagger=0.07, adur=0.5),
     "kicker": dict(size=26, wght=700, wdth=100, case="upper", lh=1.3, track=3, anim="lines", stagger=0.06,
                    adur=0.45),
@@ -226,7 +227,7 @@ def parse_line(line):
 
 def tb_opts(L):
     o = dict(STYLES[L.get("type", "title")])
-    for k in ("size", "wght", "wdth", "case", "lh", "track", "stagger", "adur"):
+    for k in ("size", "wght", "wdth", "case", "lh", "track", "stagger", "adur", "extrude"):
         if k in L:
             o[k] = L[k]
     if "weight" in L:
@@ -275,6 +276,11 @@ def tb_line_sprite(L, i, k, si):
                 c = ac
         dtext(d, (x, top), s, f, c, track)
         x += sw + track
+    ex = o.get("extrude")
+    if ex is None and L.get("type") == "title":
+        ex = M.SPEC.get("title_extrude", 0)
+    if ex:
+        im = extrude_sprite(im, float(ex) * k, L.get("side_color"))
     return im, lh
 
 
@@ -321,6 +327,17 @@ def draw_textblock(canvas, L, st, key):
             if vis > 0:
                 spr = sp.crop((0, 0, sp.width, vis))
                 put(canvas, spr, 0, 0, x, y + shift * s, s, a, st["blur"], 0, 1.0, st["sx"])
+        elif anim == "flip":
+            ang = math.radians((1 - q) * 86)
+            hh, ww = sp.height, sp.width
+            Pp = ww * 1.4
+            f = Pp / (Pp - hh * math.sin(ang))
+            ytop = hh - hh * math.cos(ang) * f
+            half = ww / 2 * f
+            minx = ww / 2 - half
+            quad = [(ww / 2 - half - minx, ytop), (ww / 2 + half - minx, ytop), (ww - minx, hh), (-minx, hh)]
+            wsp = warp_to(sp, quad, (int(ww + 2 * abs(minx)) + 2, hh))
+            put(canvas, wsp, -minx, 0, x, y, s, a * clamp(p * 2.2), st["blur"], 0)
         elif anim == "slam":
             sc = lerp(1.6, 1.0, e_out(p))
             put(canvas, sp, sp.width / 2, sp.height / 2, x + sp.width * s / 2, y + sp.height * s / 2,
@@ -671,64 +688,246 @@ def obj_plinth(w, h, base):
     return im.resize((int(w), int(h)), RS.LANCZOS)
 
 
+# ------------------------------------------------------------ 3D objects ---
+import r3d as R3  # noqa: E402
+
+VIEW = {  # default (yaw, pitch, roll, wobble) per object
+    "king": (18, 12, 0, 0), "pawn": (0, 12, 0, 0), "rook": (0, 12, 0, 0), "trophy": (0, 12, 0, 0),
+    "megaphone": (28, 10, 0, 6), "tile": (-20, 14, -4, 12), "bolt": (24, 8, 0, 10), "puzzle": (-24, 26, 0, 0),
+    "plinth": (-14, 16, 0, 0), "letter": (0, 0, 0, 0),
+}
+BASED = ("king", "pawn", "rook", "trophy")   # anchored at the base; the rest at their centre
+_MESH = {}
+
+
+def rgbt(c):
+    return tuple(col(c)[:3])
+
+
+def mesh_cache(key, fn):
+    if key not in _MESH:
+        if len(_MESH) > 60:
+            _MESH.clear()
+        _MESH[key] = fn()
+    return _MESH[key]
+
+
+def puzzle_poly(S_, tabs):
+    """square piece outline (centred); tabs: {side: +1 knob, -1 socket}."""
+    r = S_ * 0.17
+    hw = r * 0.5
+    C = [(-S_ / 2, -S_ / 2), (S_ / 2, -S_ / 2), (S_ / 2, S_ / 2), (-S_ / 2, S_ / 2)]
+    pts = []
+    for i, side in enumerate(("top", "right", "bottom", "left")):
+        a, b = C[i], C[(i + 1) % 4]
+        pts.append(a)
+        k = tabs.get(side, 0)
+        if not k:
+            continue
+        dx, dy = (b[0] - a[0]) / S_, (b[1] - a[1]) / S_
+        nx, ny = dy, -dx
+        mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+        rr = r * (0.9 if k > 0 else 0.93)
+        off = math.sqrt(rr * rr - hw * hw)
+        cx, cy = mx + nx * k * off, my + ny * k * off
+        p0 = (mx - dx * hw, my - dy * hw)
+        p1 = (mx + dx * hw, my + dy * hw)
+        a0 = math.atan2(p0[1] - cy, p0[0] - cx)
+        a1 = math.atan2(p1[1] - cy, p1[0] - cx)
+        far = math.atan2(ny * k, nx * k)
+        best = None
+        for sweep in ((a1 - a0) % (2 * math.pi), (a1 - a0) % (2 * math.pi) - 2 * math.pi):
+            mid = a0 + sweep / 2
+            score = math.cos(mid - far)
+            if best is None or score > best[0]:
+                best = (score, sweep)
+        sweep = best[1]
+        pts.append(p0)
+        for j in range(1, 30):
+            an = a0 + sweep * j / 30
+            pts.append((cx + rr * math.cos(an), cy + rr * math.sin(an)))
+        pts.append(p1)
+    return pts
+
+
+def glyph_tex(name, base, gc, n=256):
+    im = Image.new("RGB", (n, n), rgbt(base))
+    glyph(ImageDraw.Draw(im), name, n / 2, n / 2, n * 0.42, col(gc), max(2, n * 0.05))
+    return im
+
+
+def rock_tex(base, w, h, seed=3):
+    rng = np.random.default_rng(seed)
+    W, H = max(8, int(w)), max(8, int(h))
+    n = M.smooth_noise(W, H, max(3, W // 24), rng) * 0.6 + M.smooth_noise(W, H, max(2, W // 90), rng) * 0.4
+    b = np.array(col(base)[:3], np.float32)
+    return Image.fromarray(np.clip(b[None, None, :] * (0.7 + 0.7 * n)[..., None], 0, 255).astype(np.uint8))
+
+
+def object_mesh(L, h):
+    kind = L.get("object", "king")
+    base = rgbt(L.get("color", accent() if kind not in ("tile", "bolt", "plinth", "letter") else
+                     {"tile": "bm_dark3", "bolt": "bm_white", "plinth": "#2c2e30", "letter": "bm_dark2"}[kind]))
+    gloss = float(L.get("gloss", 0.55 if kind not in ("tile", "plinth") else 0.3))
+    key = (kind, int(h), base, gloss, L.get("icon"), L.get("icon_color"), L.get("dark"), str(L.get("text")))
+
+    def make():
+        if kind == "king":
+            body = R3.lathe(PROFILES["king"], h, base, gloss=gloss)
+            bw = h * 0.055
+            v = R3.extrude(R3.rrect(bw, h * 0.17, bw * 0.25), bw, base, bevel=bw * 0.12, gloss=gloss)
+            hz = R3.extrude(R3.rrect(h * 0.15, bw, bw * 0.25), bw, base, bevel=bw * 0.12, gloss=gloss)
+            top = -h * 0.85
+            return R3.merge([body, v.transform(t=(0, top - h * 0.08, 0)), hz.transform(t=(0, top - h * 0.105, 0))])
+        if kind in PROFILES and kind != "horn":
+            return R3.lathe(PROFILES[kind], h, base, gloss=gloss)
+        if kind == "megaphone":
+            dark = rgbt(L.get("dark", "bm_dark3"))
+            horn = R3.lathe(PROFILES["horn"], h, base, gloss=gloss, cap_bottom=False, double=True)
+            horn.IC[:] = np.array(rgbt("#101112"), np.float32)
+            cap = R3.lathe([(0, 0.0), (0.05, 0.5), (0.95, 0.5), (1, 0.42)], h * 0.14, dark, gloss=0.4)
+            cap = cap.transform(t=(0, -h * 0.97, 0))
+            hd = R3.extrude(R3.rrect(h * 0.13, h * 0.3, h * 0.05), h * 0.11, dark, bevel=h * 0.015, gloss=0.35)
+            hd = hd.transform(R3.rot(0, 0, 12), (-h * 0.25, -h * 0.52, 0))
+            m = R3.merge([horn, cap, hd]).transform(t=(0, h * 0.5, 0))
+            return m.transform(R3.rot(0, 0, float(L.get("aim", -125))))
+        if kind == "tile":
+            tex = glyph_tex(L.get("icon", "heart"), base, L.get("icon_color", "bm_white"))
+            return R3.extrude(R3.rrect(h, h, h * 0.24), h * 0.34, base, bevel=h * 0.08, front_tex=tex, gloss=gloss)
+        if kind == "bolt":
+            Pp = [(0.62, 0.0), (0.05, 0.56), (0.42, 0.56), (0.28, 1.0), (0.95, 0.38), (0.55, 0.38), (0.78, 0.0)]
+            w = h * 0.62
+            return R3.extrude([((x - 0.5) * w, (y - 0.5) * h) for x, y in Pp], h * 0.16, base, bevel=h * 0.025, gloss=gloss)
+        if kind == "puzzle":
+            S_ = h * 0.5
+            a = R3.extrude(puzzle_poly(S_, {"right": 1}), S_ * 0.26, base, bevel=S_ * 0.05, gloss=gloss)
+            b = R3.extrude(puzzle_poly(S_, {"left": -1, "top": 1}), S_ * 0.26, rgbt(L.get("dark", "bm_dark2")),
+                           bevel=S_ * 0.05, gloss=0.35)
+            return (a, b, S_)
+        return R3.lathe(PROFILES["pawn"], h, base, gloss=gloss)
+    return mesh_cache(key, make)
+
+
+def plinth_mesh(L, w, hh):
+    base = rgbt(L.get("color", "#2c2e30"))
+    key = ("plinth", int(w), int(hh), base)
+
+    def make():
+        rng = np.random.default_rng(int(w))
+        pts = []
+        top = [(-w / 2 + w * 0.04, 0), (w / 2 - w * 0.02, -hh * 0.03)]
+        for i in range(13):
+            q = i / 12
+            pts.append((lerp(-w * 0.47, w * 0.48, q), rng.uniform(-1, 1) * hh * 0.025))
+        for i in range(1, 7):
+            q = i / 7
+            pts.append((w * 0.48 + rng.uniform(-1, 1) * w * 0.012, hh * q))
+        pts.append((w * 0.49, hh))
+        pts.append((-w * 0.5, hh))
+        for i in range(6, 0, -1):
+            q = i / 7
+            pts.append((-w * 0.47 + rng.uniform(-1, 1) * w * 0.012, hh * q))
+        tex = rock_tex(base, w / 3, hh / 3, int(w) % 97)
+        m = R3.extrude(pts, w * 0.5, base, bevel=w * 0.012, front_tex=tex, gloss=0.18, sharp=25)
+        return m.transform(t=(0, 0, w * 0.25 - w * 0.25))
+    return mesh_cache(key, make)
+
+
+def view_of(L, t, kind):
+    d = VIEW.get(kind, (0, 10, 0, 0))
+    at = float(L.get("at", 0))
+    tt = max(0.0, t - at)
+    yaw = kf(L.get("yaw"), t, d[0]) + float(L.get("spin", 0)) * tt
+    wob = float(L.get("wobble", d[3]))
+    ph = (abs(hash(str(L.get("x")) + str(L.get("y")))) % 100) / 100 * 6.28
+    yaw += wob * math.sin(tt * 1.3 + ph)
+    pitch = kf(L.get("pitch"), t, d[1]) + wob * 0.35 * math.sin(tt * 1.1 + ph * 1.7)
+    roll = kf(L.get("roll"), t, float(L.get("angle", d[2])))
+    turn = float(L.get("turn", 0))
+    if turn:
+        yaw += turn * (1 - e_out(clamp(tt / float(L.get("turn_dur", 1.0)))))
+    q = 0.5
+    return round(yaw / q) * q, round(pitch / q) * q, round(roll / q) * q
+
+
 def obj_dyn(L, t):
-    if L.get("object") == "puzzle":
-        sn = float(L.get("snap", float(L.get("at", 0)) + 0.6))
-        return round(clamp((t - float(L.get("at", 0))) / max(0.05, sn - float(L.get("at", 0)))) * 30) / 30
-    return None
+    kind = L.get("object", "king")
+    v = view_of(L, t, kind)
+    if kind == "puzzle":
+        at = float(L.get("at", 0))
+        sn = float(L.get("snap", at + 0.8))
+        p = round(clamp((t - at) / max(0.05, sn - at)) * 40) / 40
+        return v + (p,)
+    return v
 
 
-@simple("object", anim="pop", dyn=obj_dyn)
+def contact_shadow(im, ox, oy, alpha=0.5, width=None):
+    w = width or im.width * 0.8
+    sh = ground_shadow(w, max(4, w * 0.13), alpha)
+    W = max(im.width, sh.width)
+    top = max(0, int(oy + sh.height / 2 - im.height))
+    out = Image.new("RGBA", (W, im.height + top + 2), (0, 0, 0, 0))
+    dx = (W - im.width) // 2
+    out.alpha_composite(sh, (int(dx + ox - sh.width / 2), int(oy - sh.height / 2)))
+    out.alpha_composite(im, (dx, 0))
+    return out, ox + dx, oy
+
+
+@simple("object", anim="rise", dyn=obj_dyn)
 def build_object(L, k, s):
     kind = L.get("object", "king")
     size = float(L.get("size", 400)) * k
-    base = L.get("color", accent())
-    gloss = float(L.get("gloss", 0.55))
-    if kind in ("king",):
-        im = obj_king(size, base, gloss)
-    elif kind in PROFILES:
-        im = lathe(PROFILES[kind], size, base, gloss)
-    elif kind == "megaphone":
-        im = obj_megaphone(size, base, gloss, L.get("dark", "bm_dark3"))
-    elif kind == "tile":
-        im = obj_tile(int(size), L.get("color", "bm_dark3"), L.get("icon", "heart"), L.get("icon_color", "bm_white"),
-                      float(L.get("gloss", 0.3)))
-    elif kind == "bolt":
-        im = obj_bolt(size, L.get("color", "bm_white"), gloss)
-    elif kind == "letter":
+    persp = float(L.get("persp", 3.2))
+    yaw, pitch, roll = s[:3]
+    R = R3.rot(yaw, pitch, roll)
+    if kind == "letter":
         im = obj_letter(str(L.get("text", "A"))[:2], size, L.get("color", "bm_dark2"), float(L.get("gloss", 0.25)),
                         int(L.get("width", 64)))
-    elif kind == "plinth":
-        im = obj_plinth(size, float(L.get("height", size * 0.45 / k)) * k, L.get("color", "#2a2c2e"))
-    elif kind == "puzzle":
-        # two pieces: an accent piece slides in from the left and snaps into a dark one
-        pw = size * 0.5
-        a_piece, pad = obj_piece(pw, L.get("color", accent()), gloss, tab="right")
-        b_piece, _ = obj_piece(pw, L.get("dark", "bm_dark2"), 0.35, tab="top", blank="left")
-        q = s if s is not None else 1.0
-        e = 1 - (1 - q) ** 3
-        W = int(a_piece.width + b_piece.width + pw * 1.1)
-        H = int(b_piece.height + pw * 0.5)
-        im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        bx, by = W - b_piece.width, int(pw * 0.4)
-        im.alpha_composite(b_piece, (bx, by))
-        tx = int(bx - pw - (1 - e) * pw * 1.0)
-        ty = int(by + (1 - e) * pw * 0.4)
-        im.alpha_composite(a_piece, (max(0, tx), min(H - a_piece.height, ty)))
+        dep = float(L.get("depth", 0)) * k
+        if dep > 0:
+            im = extrude_sprite(im, dep, L.get("side_color"))
+        return im, im.width / 2, im.height
+    if kind == "plinth":
+        hh = float(L.get("height", 180)) * k
+        m = plinth_mesh(L, size, hh)
+        im, ox, oy = R3.render(m, R, persp=persp)
+        return im, ox, oy
+    if kind == "puzzle":
+        a, b, S_ = object_mesh(L, size)
+        p = s[3]
+        e = 1 - (1 - p) ** 3
+        am = a.transform(R3.rot(0, 0, 18 * (1 - e)), (-S_ - (1 - e) * S_ * 1.1, -(1 - e) * S_ * 0.25, -(1 - e) * S_ * 0.6))
+        m = R3.merge([am, b]).transform(t=(S_ * 0.5, 0, 0))
+        im, ox, oy = R3.render(m, R, persp=persp)
+        if L.get("shadow", True):
+            im, ox, oy2 = contact_shadow(im, ox, im.height - size * 0.08, float(L.get("shadow_alpha", 0.4)), im.width * 0.85)
+        return im, ox, oy
+    m = object_mesh(L, size)
+    im, ox, oy = R3.render(m, R, persp=persp)
+    if kind in BASED and L.get("shadow", True):
+        im, ox, oy = contact_shadow(im, ox, oy, float(L.get("shadow_alpha", 0.5)), size * 0.5)
+    return im, ox, oy
+
+
+def extrude_sprite(im, depth, side=None, dx=0.45, dy=0.9):
+    """2.5D extrusion: stack darker copies of a sprite behind it."""
+    n = max(1, int(depth))
+    a = im.getchannel("A")
+    if side:
+        sc = col(side)[:3]
+        dark = Image.new("RGBA", im.size, sc + (0,))
+        dark.putalpha(a)
     else:
-        im = lathe(PROFILES["pawn"], size, base, gloss)
-    if L.get("flip"):
-        im = im.transpose(Image.FLIP_LEFT_RIGHT)
-    if L.get("angle"):
-        im = im.rotate(float(L["angle"]), RS.BICUBIC, expand=True)
-    if L.get("shadow", True) and kind not in ("plinth", "letter"):
-        sh = ground_shadow(im.width * 0.85, max(4, im.width * 0.12), float(L.get("shadow_alpha", 0.5)))
-        out = Image.new("RGBA", (max(im.width, sh.width), im.height + sh.height // 2), (0, 0, 0, 0))
-        out.alpha_composite(sh, ((out.width - sh.width) // 2, out.height - sh.height))
-        out.alpha_composite(im, ((out.width - im.width) // 2, 0))
-        im = out
-        return im, im.width / 2, im.height - sh.height / 2
-    return im, im.width / 2, im.height
+        arr = np.asarray(im).astype(np.float32)
+        lum = arr[..., :3].mean(-1, keepdims=True)
+        arr[..., :3] = np.where(lum < 70, np.array([118, 122, 126], np.float32), arr[..., :3] * 0.42)
+        dark = Image.fromarray(arr.astype(np.uint8), "RGBA")
+    pad_x, pad_y = int(abs(dx) * n) + 2, int(abs(dy) * n) + 2
+    out = Image.new("RGBA", (im.width + pad_x, im.height + pad_y), (0, 0, 0, 0))
+    for i in range(n, 0, -1):
+        out.alpha_composite(dark, (int(round(i * dx)) if dx > 0 else 0, int(round(i * dy))))
+    out.alpha_composite(im, (0, 0))
+    return out
 
 
 # ------------------------------------------------------ device screens ---
@@ -856,101 +1055,108 @@ def screen_art(L, w, h, prog, count):
 
 def device_dyn(L, t):
     at = float(L.get("at", 0))
-    op = clamp((t - at - float(L.get("open_delay", 0.0))) / float(L.get("open_dur", 0.7))) if L.get("device", "laptop") == "laptop" else 1.0
+    kind = L.get("device", "laptop")
+    op = clamp((t - at - float(L.get("open_delay", 0.0))) / float(L.get("open_dur", 0.8))) if kind == "laptop" else 1.0
     pr = clamp((t - at - float(L.get("chart_delay", 0.5))) / float(L.get("chart_dur", 1.6)))
-    return (round(e_out(op) * 24) / 24, round(e_io(pr) * 48) / 48)
+    d = {"laptop": (-24, 20, 0, 0), "phone": (20, 6, -5, 5)}[kind]
+    tt = max(0.0, t - at)
+    yaw = kf(L.get("yaw"), t, d[0]) + float(L.get("spin", 0)) * tt
+    wob = float(L.get("wobble", d[3]))
+    yaw += wob * math.sin(tt * 1.2)
+    turn = float(L.get("turn", 0))
+    if turn:
+        yaw += turn * (1 - e_out(clamp(tt / float(L.get("turn_dur", 1.0)))))
+    pitch = kf(L.get("pitch"), t, d[1])
+    roll = kf(L.get("roll"), t, d[2])
+    return (round(e_io(op) * 30) / 30, round(e_io(pr) * 48) / 48, round(yaw * 2) / 2, round(pitch * 2) / 2,
+            round(roll * 2) / 2)
+
+
+def with_texs(m, texs):
+    n = R3.Mesh.__new__(R3.Mesh)
+    n.__dict__.update(m.__dict__)
+    n.texs = texs
+    return n
+
+
+def kb_tex(w, h, frame):
+    im = Image.new("RGB", (int(w), int(h)), rgbt(frame))
+    d = ImageDraw.Draw(im)
+    g = np.linspace(1.08, 0.9, int(h))[:, None, None]
+    im = Image.fromarray(np.clip(np.asarray(im, np.float32) * g, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    kx0, kx1, ky0, ky1 = w * 0.08, w * 0.92, h * 0.1, h * 0.56
+    d.rounded_rectangle([kx0, ky0, kx1, ky1], radius=w * 0.01, fill=(38, 40, 43))
+    cols_, rows_ = 14, 5
+    kw, kh = (kx1 - kx0) / cols_, (ky1 - ky0) / rows_
+    for r_ in range(rows_):
+        for c_ in range(cols_):
+            x, y = kx0 + c_ * kw, ky0 + r_ * kh
+            d.rounded_rectangle([x + kw * 0.1, y + kh * 0.12, x + kw * 0.9, y + kh * 0.88], radius=kw * 0.12, fill=(24, 25, 27))
+    d.rounded_rectangle([w * 0.33, h * 0.63, w * 0.67, h * 0.92], radius=w * 0.015, fill=tuple(int(v * 0.88) for v in rgbt(frame)))
+    return im
+
+
+def screen_tex(L, w, h, pr, count, bezel=0.035, radius=0.0):
+    tex = Image.new("RGB", (int(w), int(h)), (8, 9, 10))
+    bw = int(min(w, h) * bezel)
+    art = screen_art(L, w - 2 * bw, h - 2 * bw, pr, count)
+    if radius:
+        mk = S.rr_mask(art.width, art.height, radius)
+        if mk.size != art.size:
+            mk = mk.resize(art.size)
+        tex.paste(art.convert("RGB"), (bw, bw), mk)
+    else:
+        tex.paste(art.convert("RGB"), (bw, bw))
+    tex.info["emissive"] = True
+    return tex
 
 
 @simple("device", anim="rise", dyn=device_dyn)
 def build_device(L, k, s):
-    op, pr = s if s else (1.0, 1.0)
+    op, pr, yaw, pitch, roll = s
     kind = L.get("device", "laptop")
     cnt = L.get("count")
-    if cnt is not None:
-        count = fmt_num(float(cnt) * (1 - (1 - pr) ** 2), int(L.get("decimals", 0)))
-    else:
-        count = str(L.get("number", "12,540"))
+    count = fmt_num(float(cnt) * (1 - (1 - pr) ** 2), int(L.get("decimals", 0))) if cnt is not None else str(L.get("number", "12,540"))
+    persp = float(L.get("persp", 3.0))
+    frame = L.get("frame", "#b9bec3" if kind == "laptop" else "#2b2f33")
     if kind == "phone":
         w = float(L.get("w", 330)) * k
         h = w * 2.05
-        pad = int(w * 0.18)
-        art = screen_art(dict(L, screen=L.get("screen", "phone")), w * 0.9, h * 0.94, pr, count)
-        body = Image.new("RGBA", (int(w), int(h)), (0, 0, 0, 0))
-        ss = 3
-        mk, d = supersample(w, h, ss)
-        d.rounded_rectangle([0, 0, w * ss - 1, h * ss - 1], radius=w * ss * 0.16, fill=255)
-        frame = solid(down(mk, w, h), L.get("frame", "#2b2f33"), depth=max(2, w * 0.025), gloss=0.6, flat=0.6)
-        body.alpha_composite(frame)
-        sm = Image.new("L", art.size, 0)
-        ImageDraw.Draw(sm).rounded_rectangle([0, 0, art.width - 1, art.height - 1], radius=w * 0.12, fill=255)
-        art.putalpha(sm)
-        body.alpha_composite(art, (int((w - art.width) / 2), int((h - art.height) / 2)))
-        ImageDraw.Draw(body).rounded_rectangle([w * 0.38, h * 0.035, w * 0.62, h * 0.05], radius=w, fill=(0, 0, 0, 255))
-        tilt = float(L.get("tilt", 0.08))
-        W2, H2 = int(w + 2 * pad), int(h + 2 * pad)
-        quad = [(pad + w * tilt * 0.4, pad + h * tilt * 0.2), (pad + w, pad), (pad + w, pad + h),
-                (pad + w * tilt * 0.4, pad + h - h * tilt * 0.25)]
-        im = warp_to(body, quad, (W2, H2))
-        if L.get("shadow", True):
-            sh = ground_shadow(w * 0.9, w * 0.14, 0.5)
-            out = Image.new("RGBA", (W2, H2 + sh.height // 2), (0, 0, 0, 0))
-            out.alpha_composite(sh, ((W2 - sh.width) // 2, out.height - sh.height))
-            out.alpha_composite(im)
-            im = out
-        return im, im.width / 2, im.height / 2
-    # laptop, three-quarter view
-    w = float(L.get("w", 720)) * k
-    h = w * 0.82
-    im = Image.new("RGBA", (int(w), int(h)), (0, 0, 0, 0))
-    P = lambda x, y: (x * w, y * h)
-    hingeL, hingeR = (0.13, 0.64), (0.93, 0.665)
-    topL, topR = (0.12, 0.02), (0.94, 0.0)
-    e = op
-    tl = (lerp(hingeL[0], topL[0], e), lerp(hingeL[1], topL[1], e))
-    tr = (lerp(hingeR[0], topR[0], e), lerp(hingeR[1], topR[1], e))
-    # deck
-    deck = [P(*hingeL), P(*hingeR), P(1.0, 0.9), P(0.0, 0.84)]
-    d = ImageDraw.Draw(im)
-    lip = h * 0.022
-    d.polygon([P(0.0, 0.84), P(1.0, 0.9), (w, 0.9 * h + lip), (0, 0.84 * h + lip)], fill=col("#6f7479"))
-    dk = Image.new("L", im.size, 0)
-    ImageDraw.Draw(dk).polygon(deck, fill=255)
-    gx = np.linspace(0, 1, int(w))[None, :]
-    gy2 = np.linspace(0, 1, int(h))[:, None]
-    metal = np.array(col(L.get("frame", "#b9bec3"))[:3], np.float32)
-    shadef = (0.78 + 0.28 * gx - 0.12 * gy2)[..., None]
-    rgb = np.clip(metal[None, None, :] * shadef, 0, 255)
-    deck_img = Image.fromarray(np.dstack([rgb, np.asarray(dk)]).astype(np.uint8), "RGBA")
-    im.alpha_composite(deck_img)
-    kb = [P(0.2, 0.675), P(0.88, 0.7), P(0.86, 0.79), P(0.16, 0.755)]
-    d.polygon(kb, fill=col("#2a2d30"))
-    for r_ in range(1, 4):
-        q = r_ / 4
-        a = (lerp(kb[0][0], kb[3][0], q), lerp(kb[0][1], kb[3][1], q))
-        b = (lerp(kb[1][0], kb[2][0], q), lerp(kb[1][1], kb[2][1], q))
-        d.line([a, b], fill=col("#45494d"), width=max(1, int(w * 0.002)))
-    d.polygon([P(0.42, 0.795), P(0.66, 0.805), P(0.65, 0.86), P(0.4, 0.85)], fill=col("#a5aaaf"))
-    # lid (screen)
-    if e > 0.02:
-        lid = [P(*tl), P(*tr), P(*hingeR), P(*hingeL)]
-        sw, sh_ = int(w * 0.8), int(w * 0.8 * 0.62)
-        bez = Image.new("RGBA", (sw, sh_), col("#0a0b0c"))
-        art = screen_art(L, sw * 0.94, sh_ * 0.9, pr, count)
-        bez.alpha_composite(art, (int(sw * 0.03), int(sh_ * 0.05)))
-        if e < 0.999:
-            dim = Image.new("RGBA", bez.size, (0, 0, 0, int(200 * (1 - e) ** 1.5)))
-            bez.alpha_composite(dim)
-        lw = warp_to(bez, lid, im.size)
-        # rounded lid edge (just a thin outline)
-        im.alpha_composite(lw)
-        d.line(lid + [lid[0]], fill=col("#3b3f43"), width=max(1, int(w * 0.004)), joint="curve")
+        key = ("phone", int(w), rgbt(frame))
+        body = mesh_cache(key, lambda: R3.extrude(R3.rrect(w, h, w * 0.16), w * 0.09, rgbt(frame), bevel=w * 0.025,
+                                                   front_tex=Image.new("RGB", (4, 4)), gloss=0.6))
+        tex = screen_tex(dict(L, screen=L.get("screen", "phone")), 420, 420 * 2.05, pr, count, bezel=0.045, radius=50)
+        m = with_texs(body, [tex])
+        im, ox, oy = R3.render(m, R3.rot(yaw, pitch, roll), persp=persp)
+    else:
+        w = float(L.get("w", 720)) * k
+        dd, t = w * 0.64, w * 0.034
+        hl = w * 0.64
+        key = ("laptop", int(w), rgbt(frame))
+
+        def make():
+            deck = R3.extrude([(x, y + dd / 2) for x, y in R3.rrect(w, dd, w * 0.035)], t, rgbt(frame),
+                              bevel=t * 0.3, front_tex=Image.new("RGB", (4, 4)), gloss=0.5)
+            deck = deck.transform(R3.rot(0, -90, 0))
+            lid = R3.extrude([(x, y - hl / 2) for x, y in R3.rrect(w, hl, w * 0.03)], w * 0.02, rgbt(frame),
+                             bevel=w * 0.005, front_tex=Image.new("RGB", (4, 4)), gloss=0.5)
+            return deck, lid
+        deck, lid = mesh_cache(key, make)
+        kb = mesh_cache(("kbtex", int(w), rgbt(frame)), lambda: kb_tex(512, 512 * dd / w, frame))
+        tex = screen_tex(L, 640, 640 * hl / w, pr, count)
+        ang = lerp(89.0, -12.0, op)
+        lid_m = with_texs(lid, [tex]).transform(R3.rot(0, ang, 0), (0, -t / 2, 0))
+        m = R3.merge([with_texs(deck, [kb]), lid_m]).transform(t=(0, hl * 0.3, dd * 0.45))
+        im, ox, oy = R3.render(m, R3.rot(yaw, pitch, roll), persp=persp)
     if L.get("shadow", True):
-        sh = ground_shadow(w * 1.0, w * 0.12, 0.55)
-        out = Image.new("RGBA", (max(im.width, sh.width), im.height + sh.height // 3), (0, 0, 0, 0))
+        sh = ground_shadow(im.width * 0.85, max(4, im.width * 0.1), float(L.get("shadow_alpha", 0.45)))
+        out = Image.new("RGBA", (max(im.width, sh.width), im.height + sh.height // 2), (0, 0, 0, 0))
         out.alpha_composite(sh, ((out.width - sh.width) // 2, out.height - sh.height))
-        out.alpha_composite(im, ((out.width - im.width) // 2, 0))
-        im = out
-    return im, im.width / 2, im.height / 2
+        dx = (out.width - im.width) // 2
+        out.alpha_composite(im, (dx, 0))
+        im, ox = out, ox + dx
+    return im, ox, oy
 
 
 # --------------------------------------------------------- chart / stat ---
@@ -1242,6 +1448,46 @@ def _round_tile(img, r):
     return out
 
 
+# ------------------------------------------------- camera sway + depth ---
+_cam_orig = S.camera
+
+
+def camera3d(sc, t):
+    x, y, z = _cam_orig(sc, t)
+    c = sc.get("cam", {})
+    sw = float(c.get("sway", M.SPEC.get("sway", 10))) if isinstance(c, dict) else float(M.SPEC.get("sway", 10))
+    if sw:
+        ph = (len(sc.get("layers", [])) * 1.7) % 6.28
+        x += sw * math.sin(t * 0.75 + ph)
+        y += sw * 0.6 * math.sin(t * 0.55 + ph * 0.5)
+    return x, y, z
+
+
+S.camera = camera3d
+_ls_orig = S.layer_state
+
+
+def layer_state3d(L, t, cam, default_anim="blur"):
+    st = _ls_orig(L, t, cam, default_anim)
+    if st is None or "z" not in L:
+        return st
+    zL = kf(L.get("z"), t, 0.0)
+    if not zL:
+        return st
+    z = cam[2]
+    P = float(M.SPEC.get("depth_persp", 1500))
+    se = P / (P / z + zL)
+    r = se / z
+    st["x"] = M.W / 2 + (st["x"] - M.W / 2) * r
+    st["y"] = M.H / 2 + (st["y"] - M.H / 2) * r
+    st["k"] *= r
+    st["blur"] += abs(zL) * float(M.SPEC.get("dof", 0.012)) * M.S
+    return st
+
+
+S.layer_state = layer_state3d
+
+
 # ----------------------------------------------------------- backgrounds ---
 def _noise_layer(w, h, seed, amp):
     rng = np.random.default_rng(seed)
@@ -1252,7 +1498,7 @@ def _noise_layer(w, h, seed, amp):
 def poster_bg(si, t, bg):
     kind = bg.get("kind", "dark")
     sc = M.SCENES[si]
-    cam = camera(sc, t)
+    cam = S.camera(sc, t)
     key = ("bmbg", si, M.W, M.H)
 
     def make():
@@ -1422,6 +1668,64 @@ def tr_split(A, B, p, P):
     return out
 
 
+def _proj(pts, f, cz):
+    out = []
+    for x, y, z in pts:
+        zw = cz + z
+        k = f / max(1.0, f + zw)
+        out.append((M.W / 2 + x * k, M.H / 2 + y * k))
+    return out
+
+
+def _face(canvas, img, quad, dim):
+    if dim > 0.003:
+        img = Image.blend(img, Image.new("RGB", img.size, (0, 0, 0)), min(0.9, dim))
+    w = warp_to(img.convert("RGBA"), quad, canvas.size)
+    canvas.alpha_composite(w)
+
+
+def tr_cube(A, B, p, P):
+    """the two scenes are faces of a cube that turns (dir: left / right)."""
+    sgn = -1 if P.get("dir", "left") == "right" else 1
+    q = e_io(p)
+    phi = math.radians(90 * q) * sgn
+    a = M.W / 2
+    h = M.H / 2
+    f = M.W * float(P.get("persp", 1.5))
+    pull = math.sin(math.pi * p) * a * float(P.get("pull", 0.9))
+    c, s_ = math.cos(phi), math.sin(phi)
+    R = lambda x, y, z: (x * c + z * s_, y, -x * s_ + z * c)
+    fa = [R(-a, -h, -a), R(a, -h, -a), R(a, h, -a), R(-a, h, -a)]
+    xb = a * sgn
+    fb = [R(xb, -h, -a * sgn), R(xb, -h, a * sgn), R(xb, h, a * sgn), R(xb, h, -a * sgn)] if sgn > 0 else \
+        [R(xb, -h, a), R(xb, -h, -a), R(xb, h, -a), R(xb, h, a)]
+    out = Image.new("RGBA", A.size, col(P.get("bg", "#050606")))
+    faces = [(sum(v[2] for v in fa) / 4, A, fa, 0.55 * abs(s_)), (sum(v[2] for v in fb) / 4, B, fb, 0.55 * abs(c))]
+    for _, img, fc, dim in sorted(faces, key=lambda r: -r[0]):
+        _face(out, img, _proj(fc, f, a + pull), dim)
+    return out.convert("RGB")
+
+
+def tr_turn(A, B, p, P):
+    """a card turn: the frame swings away on its vertical axis and the next scene swings in."""
+    f = M.W * float(P.get("persp", 1.6))
+    pull = math.sin(math.pi * p) * M.W * float(P.get("pull", 0.35))
+    out = Image.new("RGBA", A.size, col(P.get("bg", "#050606")))
+    a, h = M.W / 2, M.H / 2
+    if p < 0.5:
+        img, ang = A, 90 * e_in(p * 2)
+    else:
+        img, ang = B, -90 * (1 - e_out((p - 0.5) * 2))
+    th = math.radians(ang)
+    c, s_ = math.cos(th), math.sin(th)
+    pts = [(x * c, y, -x * s_) for x, y in ((-a, -h), (a, -h), (a, h), (-a, h))]
+    if abs(c) > 0.02:
+        _face(out, img, _proj(pts, f, pull), 0.5 * abs(s_))
+    return out.convert("RGB")
+
+
+M.TRANSITIONS.update({"cube": tr_cube, "turn": tr_turn})
+M.TR_DUR.update({"cube": 0.85, "turn": 0.75})
 M.TRANSITIONS.update({"wipe": tr_wipe, "stripes": tr_stripes, "iris": tr_iris, "split": tr_split})
 M.TR_DUR.update({"wipe": 0.7, "stripes": 0.8, "iris": 0.7, "split": 0.6})
 

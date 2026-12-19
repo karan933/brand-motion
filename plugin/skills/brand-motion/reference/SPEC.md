@@ -24,6 +24,9 @@ A spec is a JSON object.
 | `accent_on_light` | `null` deepens the accent automatically on light scenes; `"same"` keeps it as is; or give a colour |
 | `font` | `null` uses the bundled Archivo, condensed; or a path to another font |
 | `grain`, `vignette` | film grain and edge darkening |
+| `title_extrude` | default 3D depth (px) for every `title` (0 = flat); the showcase uses 8 |
+| `sway` | slow camera drift in design px (10); with layer `z` depths this gives parallax |
+| `depth_persp`, `dof` | perspective strength for layer depth (1500) and blur per unit of depth (0.012) |
 | `audio` | see "Audio" below |
 
 Colours can be any hex or a name:
@@ -68,6 +71,7 @@ Every layer accepts the following:
 | `adur` | entrance duration |
 | `out`, `out_anim` | exit time and exit animation: `fade`, `blur`, `shrink`, `zoom_out`, `slide_*` |
 | `scale`, `opacity`, `rot` | numbers or keyframes |
+| `z` | depth in design px: negative = nearer the camera (bigger, drifts more), positive = further (smaller, softer); numbers or keyframes |
 | `float` | gentle bob |
 | `sfx` | `false` mutes this layer's automatic sounds |
 
@@ -90,7 +94,8 @@ Big condensed headline. Example text: `"Play the\n[long]\ngame."`.
 
 - `[word]` is drawn in the accent; `[word|#ff5a4e]` in another colour.
 - `accent_style`: `"color"` (default) or `"box"` (accent block behind dark text; set the text colour with `box_text`).
-- `anim`: `mask` (default; each line rises out of its own mask), `slam`, `slide`, `type`, `lines`, `none`.
+- `anim`: `mask` (default; each line rises out of its own mask), `flip` (each line swings up in 3D from lying flat), `slam`, `slide`, `type`, `lines`, `none`.
+- `extrude`: 3D depth in px (overrides `title_extrude`); `side_color` sets the side colour (default: a darker face, grey for black text).
 - `stagger` is the delay between lines (0.09). `from: "bottom"` reveals bottom-up.
 - `align`: `left`, `center` or `right`; `x` is then the left edge, centre or right edge.
 - `underline: true` draws a short accent bar under the block.
@@ -136,39 +141,41 @@ Logos make no sound unless `sfx: true`.
 
 ### `object`
 
-A shaded 3D-look solid, anchored at its base. Choose it with `object`:
+A real 3D mesh, rendered in software with key, fill and rim lights, gloss and reflections. It can turn, tilt and spin. Chess pieces and the trophy are anchored at their base (where they stand); the plinth at the centre of its top face; everything else at its centre.
 
 | `object` | What it is |
 |---|---|
-| `king`, `pawn`, `rook` | chess pieces (solids of revolution) |
-| `trophy` | a cup on a stem |
-| `megaphone` | accent horn with dark handle and cap; point it with `angle` (e.g. 125 = mouth up-right) |
-| `puzzle` | an accent piece slides in and snaps into a dark piece at `snap` (scene seconds); `dark` sets that piece's colour |
-| `tile` | beveled rounded square with a glyph; set it with `icon` and `icon_color` |
-| `bolt` | lightning bolt (white by default) |
-| `letter` | a giant beveled character: `text`, `width` (wdth) |
-| `plinth` | rough stone block: `size` is its width, `height` its height |
+| `king`, `pawn`, `rook`, `trophy` | turned solids; the king has a 3D cross |
+| `megaphone` | accent horn (open mouth, dark inside), dark handle and cap; `aim` sets the in-picture direction (-125 = mouth up-right) |
+| `puzzle` | an accent piece flies in, tilts and snaps into a dark piece at `snap` (scene seconds); `dark` sets that piece's colour |
+| `tile` | a thick beveled rounded square with a glyph on its face: `icon`, `icon_color` |
+| `bolt` | a thick lightning bolt (white by default) |
+| `plinth` | a rough stone block with a textured face: `size` is its width, `height` its height |
+| `letter` | a giant character (2.5D): `text`, `width` (wdth), `depth` (extrusion px), `side_color` |
 
 Glyphs for `icon`: `heart`, `bars`, `send`, `bell`, `chat`, `eye`, `target`, `rocket`, plus the saas-motion icons: `star`, `play`, `check`, `search`, `lock`, `globe`, `bolt`, `share`, `doc`, `pin`, `download`, `link`.
-
-Common keys:
 
 | Key | Meaning |
 |---|---|
 | `size` | height in design px (width for tiles and the plinth) |
-| `color` | defaults to the accent |
+| `color` | defaults to the accent (tiles: dark grey; bolt: white; plinth: stone) |
 | `gloss` | 0–1 |
-| `angle` | degrees, baked into the sprite |
-| `flip` | mirror left–right |
-| `shadow` | contact shadow (default true); set its strength with `shadow_alpha` |
+| `yaw` | turn about the vertical axis, degrees (number or keyframes) |
+| `pitch` | tip the top toward the camera, degrees (positive = seen from above) |
+| `roll` | spin in the picture plane, degrees (`angle` is an alias) |
+| `spin` | continuous turn, degrees per second |
+| `turn` | entrance turn: starts this many degrees off and eases to rest over `turn_dur` (1.0 s) |
+| `wobble` | gentle sway, degrees (tiles 12, bolts 10, megaphone 6 by default) |
+| `persp` | camera distance factor (3.2; lower = stronger perspective) |
+| `shadow` | contact shadow under standing pieces and the puzzle; set its strength with `shadow_alpha` |
 
 ### `device`
 
-A laptop or phone with a live screen, anchored at its centre.
+A 3D laptop or phone with a live screen, anchored at its centre.
 
 | Key | Meaning |
 |---|---|
-| `device` | `laptop` (three-quarter view; the lid opens) or `phone` |
+| `device` | `laptop` (the lid opens on its hinge) or `phone` |
 | `w` | width, design px |
 | `screen` | `dashboard`, `hero` or `phone` |
 | `screen_text` | hero lines: a list of strings |
@@ -180,7 +187,7 @@ A laptop or phone with a live screen, anchored at its centre.
 | `accent` | screen accent colour |
 | `open_delay`, `open_dur` | lid timing (laptop only) |
 | `chart_delay`, `chart_dur` | chart and count timing |
-| `tilt` | phone perspective (0.08) |
+| `yaw`, `pitch`, `roll`, `spin`, `turn`, `wobble`, `persp` | as for `object` (laptop default yaw -24, pitch 20; phone yaw 20, pitch 6, roll -5) |
 | `frame` | body colour |
 
 ### `chart`
@@ -277,6 +284,8 @@ The finale: other scenes' posters as a wall.
   3. Start its camera at `zoom = 1080 / tile width` (3.068 for gap 12), then ease to 1.0. Use `"push": 0`.
 - `stagger` (seconds per step from the `first` tile) makes the tiles pop in one by one.
 
+During a `cube` or `turn` transition the incoming scene is shown from its first frame, so give its background pieces (plinth, giant letter, panels, logo) `"at": 0, "anim": "none"`, or the arriving face looks empty.
+
 ### Inherited layers
 
 From saas-motion: `headline`, `searchbar`, `cursor`, `key`, `chip`, `note`, `card`, `image` (photos and cut-outs: `src`, `w`, `h`, `radius`), `video`, `toast`, `bubble`, `window`, `checklist`, `number`.
@@ -287,6 +296,8 @@ From paper-motion: `text`, `label`, `stamp`, `arrow`, `scrap` and more.
 
 | Name | Options | What it does |
 |---|---|---|
+| `cube` | `dir` (`left`/`right`), `persp`, `pull` | the two scenes are faces of a cube that turns in 3D |
+| `turn` | `persp`, `pull` | a card turn: the frame swings away on its vertical axis and the next one swings in |
 | `wipe` | `angle`, `color` | an accent band sweeps across |
 | `stripes` | `n`, `dir`, `color` | stripes rise, then fall away |
 | `iris` | `x`, `y`, `color` | an accent disc from a point, then the next scene opens inside it |

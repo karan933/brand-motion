@@ -5,7 +5,7 @@ description: Make bold "agency poster" motion graphics in code, in the look of m
 
 # Brand Motion
 
-A JSON scene spec goes in and an MP4 comes out. The default is 9:16 at 1080×1920; set `width`/`height` for 4:5 or 16:9.
+A JSON scene spec goes in and an MP4 comes out. Objects and devices are real 3D meshes rendered in software (no GPU or Blender needed). The default is 9:16 at 1080×1920; set `width`/`height` for 4:5 or 16:9.
 
 The engine is `engine/brandmotion.py`. It builds on the bundled saas-motion (`engine/saasmotion.py`) and paper-motion (`engine/motion.py`) engines, so their layers and transitions also work here: `headline`, `searchbar`, `cursor`, `toast`, `image`, `zoom_through`, `whip` and the rest.
 
@@ -47,11 +47,16 @@ Write a beat list: one poster per message, 3–3.6 s each, with the transition i
   - copy at title bottom + 60
   - buttons at y≈1790
   - nothing important within 60 px of an edge (camera moves crop the edges)
+- **Make it 3D.** The objects and devices are real 3D meshes (`engine/r3d.py`, a numpy rasteriser):
+  - give heroes a `turn` entrance (e.g. -180) or a slow `spin`, tilt them with `yaw`/`pitch`, and let tiles and bolts `wobble`
+  - put layers at depths with `z` (heroes -60 to -120, floating tiles and bolts -200 to -260, panels about -30); the camera `sway` then gives parallax and far layers soften
+  - set `"title_extrude": 8` for 3D headlines, and use `flip` reveals on some titles
+  - use `cube` and `turn` transitions between a few posters
 - **Motion:**
-  - Titles use `mask` (lines rise out of their own mask), or `slam` for one giant word.
-  - Objects use `rise`; tiles and buttons use `pop`.
+  - Titles use `mask` (lines rise out of their own mask), `flip`, or `slam` for one giant word.
+  - Objects and devices use `rise`; buttons use `pop`.
   - Scenes either settle from a slight zoom-in (`cam` 1.1 → 1.0) or push in slowly. The default push (3.5 %) adds to any `cam` zoom, so keep extra zoom ≤ 1.03 on scenes whose text sits near the edges.
-- **Transitions:** vary them and never use the same one twice in a row. `wipe` (accent band) and `iris` suit reveals; `stripes` and `split` add energy; `blur_zoom`, `zoom_out` and `slide` work in between. Use `cut` into the grid finale.
+- **Transitions:** vary them and never use the same one twice in a row. `cube` and `turn` give 3D moves; `wipe` (accent band) and `iris` suit reveals; `stripes` and `split` add energy; `blur_zoom`, `zoom_out` and `slide` work in between. Use `cut` into the grid finale.
 
 ## 3. Write the spec
 
@@ -78,7 +83,7 @@ The minimal shape:
 
 1. Run `python "$SKILL/engine/brandmotion.py" spec.json --stills 2.8,6.2 --scale 0.4` to write PNG stills. Take one per poster, just before its transition. Check that titles and logos are not cropped by the camera, that objects don't cover text, and that the accent word reads.
 2. Run `--sheet` for a contact sheet every 0.5 s.
-3. For the final render, run `python "$SKILL/engine/brandmotion.py" spec.json -o final.mp4`. It takes about 3–6 s of render time per second of video at 1080×1920. Run it in the background.
+3. For the final render, run `python "$SKILL/engine/brandmotion.py" spec.json -o final.mp4`. It takes about 10–20 s of render time per second of video at 1080×1920 with several turning 3D objects. Run it in the background.
 4. Pull 2–3 frames from the **final MP4** with ffmpeg and look at them before you report.
 
 Report the path, the length and the poster list, then offer one round of changes.

@@ -263,7 +263,9 @@ def render(mesh, R, ss=2, persp=3.2, light=1.0, amb=0.26, shin=40.0, rim=0.4, en
     sx = V[:, 0] * D / Z * ss
     sy = V[:, 1] * D / Z * ss
     pad = 3 * ss
-    x0, y0 = math.floor(sx.min()) - pad, math.floor(sy.min()) - pad
+    # keep the model origin on a whole output pixel, so re-renders at new angles don't jitter
+    x0 = math.floor(sx.min() / ss) * ss - pad
+    y0 = math.floor(sy.min() / ss) * ss - pad
     W = int(math.ceil(sx.max()) - x0 + pad)
     H = int(math.ceil(sy.max()) - y0 + pad)
     sx = (sx - x0).astype(np.float32)

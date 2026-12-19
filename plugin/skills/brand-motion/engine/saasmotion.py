@@ -427,9 +427,18 @@ def put(canvas, spr, ax, ay, x, y, scale=1.0, alpha=1.0, blur=0.0, rot=0.0, clip
         spr = spr.crop((ix0, iy0, ix1, iy1))
     nw, nh = max(1, int(round(spr.width * scx))), max(1, int(round(spr.height * scy))
                                                      )
-    if (nw, nh) != spr.size:
-        spr = spr.resize((nw, nh), RS.BILINEAR, reducing_gap=2.0 if scx < 0.7 else None)
     px, py = x0 + ix0 * scx, y0 + iy0 * scy
+    if scx >= 0.7 and scy >= 0.7:
+        # sub-pixel placement: resample with the fractional offset so slow moves don't step pixel by pixel
+        ix, iy = math.floor(px), math.floor(py)
+        fx, fy = px - ix, py - iy
+        tw_ = int(math.ceil(spr.width * scx + fx)) + 1
+        th_ = int(math.ceil(spr.height * scy + fy)) + 1
+        spr = spr.convert("RGBa").transform((tw_, th_), Image.Transform.AFFINE,
+                                            (1 / scx, 0, -fx / scx, 0, 1 / scy, -fy / scy), RS.BICUBIC).convert("RGBA")
+        px, py = ix, iy
+    elif (nw, nh) != spr.size:
+        spr = spr.resize((nw, nh), RS.BILINEAR, reducing_gap=2.0 if scx < 0.7 else None)
     if blur > 0.6:
         b = int(blur * 2) + 2
         big = Image.new("RGBA", (spr.width + 2 * b, spr.height + 2 * b), (0, 0, 0, 0))

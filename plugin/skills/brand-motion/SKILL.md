@@ -48,7 +48,8 @@ Write a beat list: one poster per message, 3–3.6 s each, with the transition i
   - buttons at y≈1790
   - nothing important within 60 px of an edge (camera moves crop the edges)
 - **Make it 3D.** The objects and devices are real 3D meshes (`engine/r3d.py`, a numpy rasteriser):
-  - give heroes a `turn` entrance (e.g. -180) or a slow `spin`, tilt them with `yaw`/`pitch`, and let tiles and bolts `wobble`
+  - give heroes a `turn` entrance (e.g. -180) or a slow `spin`, and tilt them with `yaw`/`pitch`
+  - keep icons (tiles, bolts) still once they land: a `turn` entrance only, no `wobble`, `float` or `spin`
   - put layers at depths with `z` (heroes -60 to -120, floating tiles and bolts -200 to -260, panels about -30); the camera `sway` then gives parallax and far layers soften
   - set `"title_extrude": 8` for 3D headlines, and use `flip` reveals on some titles
   - use `cube` and `turn` transitions between a few posters

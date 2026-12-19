@@ -26,6 +26,7 @@ A spec is a JSON object.
 | `grain`, `vignette` | film grain and edge darkening |
 | `title_extrude` | default 3D depth (px) for every `title` (0 = flat); the showcase uses 8 |
 | `sway` | slow camera drift in design px (10); with layer `z` depths this gives parallax |
+| `bloom` | glow around bright accent colours (0.45; about a third of that on light scenes; 0 = off) |
 | `depth_persp`, `dof` | perspective strength for layer depth (1500) and blur per unit of depth (0.012) |
 | `audio` | see "Audio" below |
 
@@ -165,9 +166,10 @@ Glyphs for `icon`: `heart`, `bars`, `send`, `bell`, `chat`, `eye`, `target`, `ro
 | `roll` | spin in the picture plane, degrees (`angle` is an alias) |
 | `spin` | continuous turn, degrees per second |
 | `turn` | entrance turn: starts this many degrees off and eases to rest over `turn_dur` (1.0 s) |
-| `wobble` | gentle sway, degrees (tiles 12, bolts 10, megaphone 6 by default) |
+| `wobble` | gentle sway, degrees (off by default; icons stay still after their entrance) |
 | `persp` | camera distance factor (3.2; lower = stronger perspective) |
 | `shadow` | contact shadow under standing pieces and the puzzle; set its strength with `shadow_alpha` |
+| `reflect` | mirror reflection under standing pieces (0.2 on dark scenes, 0 on light) |
 
 ### `device`
 
@@ -187,7 +189,7 @@ A 3D laptop or phone with a live screen, anchored at its centre.
 | `accent` | screen accent colour |
 | `open_delay`, `open_dur` | lid timing (laptop only) |
 | `chart_delay`, `chart_dur` | chart and count timing |
-| `yaw`, `pitch`, `roll`, `spin`, `turn`, `wobble`, `persp` | as for `object` (laptop default yaw -24, pitch 20; phone yaw 20, pitch 6, roll -5) |
+| `yaw`, `pitch`, `roll`, `spin`, `turn`, `wobble`, `persp` | as for `object` (laptop default yaw -24, pitch 20; phone yaw 20, pitch 6, roll -5; no wobble unless set) |
 | `frame` | body colour |
 
 ### `chart`

@@ -693,7 +693,7 @@ import r3d as R3  # noqa: E402
 
 VIEW = {  # default (yaw, pitch, roll, wobble) per object
     "king": (18, 12, 0, 0), "pawn": (0, 12, 0, 0), "rook": (0, 12, 0, 0), "trophy": (0, 12, 0, 0),
-    "megaphone": (28, 10, 0, 6), "tile": (-20, 14, -4, 12), "bolt": (24, 8, 0, 10), "puzzle": (-24, 26, 0, 0),
+    "megaphone": (28, 10, 0, 0), "tile": (-20, 14, -4, 0), "bolt": (24, 8, 0, 0), "puzzle": (-24, 26, 0, 0),
     "plinth": (-14, 16, 0, 0), "letter": (0, 0, 0, 0),
 }
 BASED = ("king", "pawn", "rook", "trophy")   # anchored at the base; the rest at their centre
@@ -846,7 +846,7 @@ def view_of(L, t, kind):
     turn = float(L.get("turn", 0))
     if turn:
         yaw += turn * (1 - e_out(clamp(tt / float(L.get("turn_dur", 1.0)))))
-    q = 0.5
+    q = 0.25
     return round(yaw / q) * q, round(pitch / q) * q, round(roll / q) * q
 
 
@@ -903,10 +903,29 @@ def build_object(L, k, s):
             im, ox, oy2 = contact_shadow(im, ox, im.height - size * 0.08, float(L.get("shadow_alpha", 0.4)), im.width * 0.85)
         return im, ox, oy
     m = object_mesh(L, size)
-    im, ox, oy = R3.render(m, R, persp=persp)
-    if kind in BASED and L.get("shadow", True):
-        im, ox, oy = contact_shadow(im, ox, oy, float(L.get("shadow_alpha", 0.5)), size * 0.5)
+    ss = 3 if size < 450 else 2
+    im, ox, oy = R3.render(m, R, persp=persp, ss=ss)
+    if kind in BASED:
+        rf = float(L.get("reflect", 0.2 if dark_scene(L.get("_si", 0)) else 0.0))
+        if rf > 0:
+            im = add_reflection(im, rf)
+        if L.get("shadow", True):
+            im, ox, oy = contact_shadow(im, ox, oy, float(L.get("shadow_alpha", 0.5)), size * 0.5)
     return im, ox, oy
+
+
+def add_reflection(im, strength, frac=0.42):
+    """a soft mirror image under a standing object (glossy studio floor)."""
+    hh = max(2, int(im.height * frac))
+    fl = im.transpose(Image.FLIP_TOP_BOTTOM).crop((0, 0, im.width, hh))
+    g = (np.linspace(1, 0, hh) ** 1.6 * strength)[:, None]
+    a = np.asarray(fl.getchannel("A"), np.float32) * g
+    fl.putalpha(Image.fromarray(a.astype(np.uint8)))
+    fl = fl.filter(ImageFilter.GaussianBlur(max(1, im.height * 0.004)))
+    out = Image.new("RGBA", (im.width, im.height + hh - 2), (0, 0, 0, 0))
+    out.alpha_composite(fl, (0, im.height - 2))
+    out.alpha_composite(im, (0, 0))
+    return out
 
 
 def extrude_sprite(im, depth, side=None, dx=0.45, dy=0.9):
@@ -1058,7 +1077,7 @@ def device_dyn(L, t):
     kind = L.get("device", "laptop")
     op = clamp((t - at - float(L.get("open_delay", 0.0))) / float(L.get("open_dur", 0.8))) if kind == "laptop" else 1.0
     pr = clamp((t - at - float(L.get("chart_delay", 0.5))) / float(L.get("chart_dur", 1.6)))
-    d = {"laptop": (-24, 20, 0, 0), "phone": (20, 6, -5, 5)}[kind]
+    d = {"laptop": (-24, 20, 0, 0), "phone": (20, 6, -5, 0)}[kind]
     tt = max(0.0, t - at)
     yaw = kf(L.get("yaw"), t, d[0]) + float(L.get("spin", 0)) * tt
     wob = float(L.get("wobble", d[3]))
@@ -1568,6 +1587,29 @@ def poster_bg(si, t, bg):
 
 M.BG_RENDERERS["dark"] = poster_bg
 M.BG_RENDERERS["light"] = poster_bg
+
+
+# ---------------------------------------------------------------- bloom ---
+_post_orig = M.post_fx
+
+
+def post_fx(img, fi):
+    b = float(M.SPEC.get("bloom", 0.45))
+    if b > 0:
+        si = M.scene_at(fi / M.FPS)
+        k = b if dark_scene(si) else b * 0.35
+        q = 6
+        sm = np.asarray(img.resize((max(1, M.W // q), max(1, M.H // q)), RS.BILINEAR), np.float32)
+        mx, mn = sm.max(-1), sm.min(-1)
+        m = np.clip((mx - mn - 90) / 80, 0, 1) * np.clip((mx - 140) / 80, 0, 1)
+        glow = Image.fromarray(np.clip(sm * m[..., None], 0, 255).astype(np.uint8))
+        glow = glow.filter(ImageFilter.GaussianBlur(M.W / q / 45)).resize(img.size, RS.BILINEAR)
+        a = np.asarray(img, np.float32) + np.asarray(glow, np.float32) * k
+        img = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+    return _post_orig(img, fi)
+
+
+M.post_fx = post_fx
 
 
 # ----------------------------------------------------------- transitions ---
